@@ -1,0 +1,106 @@
+[
+    {
+        "id": "988e99958c4a417b",
+        "type": "inject",
+        "z": "aff1255ea0c494f0",
+        "name": "EVERY 2min",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "120",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 140,
+        "y": 80,
+        "wires": [
+            [
+                "f91a7b4a77dcf549"
+            ]
+        ]
+    },
+    {
+        "id": "f91a7b4a77dcf549",
+        "type": "http request",
+        "z": "aff1255ea0c494f0",
+        "name": "GET ESA currentincidents.xml",
+        "method": "GET",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "https://esa.act.gov.au/feeds/currentincidents.xml",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 370,
+        "y": 80,
+        "wires": [
+            [
+                "39aa2ad2f2dc30c1"
+            ]
+        ]
+    },
+    {
+        "id": "39aa2ad2f2dc30c1",
+        "type": "xml",
+        "z": "aff1255ea0c494f0",
+        "name": "XML -> Object",
+        "property": "payload",
+        "attr": "",
+        "chr": "",
+        "x": 600,
+        "y": 80,
+        "wires": [
+            [
+                "81a7cda1dcc037b8"
+            ]
+        ]
+    },
+    {
+        "id": "81a7cda1dcc037b8",
+        "type": "function",
+        "z": "aff1255ea0c494f0",
+        "name": "ESA items -> CoT + icon/type rules",
+        "func": "const ICON_BASE = \"f7f71666-8b28-4b57-9fbb-e38e61d33b79/Google/\";\n\nfunction safeGet(v, fallback = \"\") {\n    return (v === undefined || v === null) ? fallback : v;\n}\n\nfunction getFirstText(field) {\n    // XML node usually outputs arrays like title[0], status[0], etc\n    if (Array.isArray(field) && field.length > 0) return field[0];\n    return field;\n}\n\nfunction getGeoPoint(item) {\n    // georss:point[0]._ is your current structure\n    const gp = item && item[\"georss:point\"];\n    const gp0 = Array.isArray(gp) ? gp[0] : gp;\n    const raw = gp0 && (gp0._ || gp0);\n    if (!raw || typeof raw !== \"string\") return null;\n\n    const parts = raw.trim().split(/\\s+/);\n    if (parts.length < 2) return null;\n\n    const lat = parseFloat(parts[0]);\n    const lon = parseFloat(parts[1]);\n    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;\n    return { lat, lon };\n}\n\nfunction buildCot(callsign, lat, lon) {\n    const now = Date.now();\n    const isoNow = new Date(now).toISOString();\n    const isoStale = new Date(now + 500000).toISOString();\n\n    return {\n        _attributes: {\n            version: \"2.0\",\n            time: isoNow,\n            start: isoNow,\n            stale: isoStale,\n            type: \"a-u-G\",\n            uid: callsign,\n            how: \"m-r\"\n        },\n        detail: {\n            contact: { _attributes: { callsign } }\n        },\n        point: {\n            _attributes: {\n                lat,\n                lon,\n                hae: \"9999999.0\",\n                ce: \"9999999.0\",\n                le: \"9999999.0\"\n            }\n        }\n    };\n}\n\nfunction setUserIcon(cotEvent, filename) {\n    cotEvent.detail.usericon = {\n        _attributes: {\n            iconsetpath: ICON_BASE + filename\n        }\n    };\n}\n\n// Pull items array\nconst rss = msg.payload && msg.payload.rss;\nconst channel0 = rss && rss.channel && rss.channel[0];\nlet items = channel0 && channel0.item;\nif (!items) {\n    // Nothing to do\n    return null;\n}\nif (!Array.isArray(items)) items = [items];\n\nlet sent = 0;\n\nfor (const item of items) {\n    const point = getGeoPoint(item);\n    if (!point) {\n        // Skip items without valid lat/lon\n        continue;\n    }\n\n    let title = safeGet(getFirstText(item.title), \"\");\n    title = String(title).toUpperCase();\n\n    const statusRaw = getFirstText(item.status);\n    const status = statusRaw ? String(statusRaw).toUpperCase() : \"\";\n\n    let callsign = title;\n    if (status) callsign = `${title}-${status}`;\n\n    const cotEvent = buildCot(callsign, point.lat, point.lon);\n    const csLower = callsign.toLowerCase();\n\n    // Rules (keep same behaviour as your chain, but all in one place)\n\n    // Ambulance response changes CoT type\n    if (csLower.includes(\"ambulance response\")) {\n        cotEvent._attributes.type = \"a-n-G-E-V-U-A\";\n    }\n\n    // Icons\n    if (csLower.includes(\"motor vehicle accident\")) {\n        setUserIcon(cotEvent, \"police.png\");\n    }\n\n    if (csLower.includes(\"animal rescue\")) {\n        setUserIcon(cotEvent, \"flag.png\");\n    }\n\n    // Fire keywords\n    if (csLower.includes(\"bush fire\") || csLower.includes(\"fire\") || csLower.includes(\"burn\")) {\n        setUserIcon(cotEvent, \"firedept.png\");\n    }\n\n    if (csLower.includes(\"pedestrian\")) {\n        setUserIcon(cotEvent, \"cycling.png\");\n    }\n\n    if (csLower.includes(\"hazmat\")) {\n        setUserIcon(cotEvent, \"caution.png\");\n    }\n\n    // Tree / storm damage (your original node only checked for 'tree')\n    if (csLower.includes(\"tree\")) {\n        setUserIcon(cotEvent, \"parks.png\");\n    }\n\n    if (csLower.includes(\"southcare\")) {\n        setUserIcon(cotEvent, \"heliport.png\");\n    }\n\n    // NEW: Gas Pipeline Incident -> square.png\n    if (csLower.includes(\"gas pipeline incident\")) {\n        setUserIcon(cotEvent, \"square.png\");\n    }\n\n    const outMsg = {\n        ...msg,\n        payload: { event: cotEvent }\n    };\n\n    node.send(outMsg);\n    sent++;\n}\n\nnode.status({ fill: \"green\", shape: \"dot\", text: `sent ${sent}` });\nreturn null;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 840,
+        "y": 80,
+        "wires": [
+            [
+                "a7a6a21c28abd9a3"
+            ]
+        ]
+    },
+    {
+        "id": "a7a6a21c28abd9a3",
+        "type": "tak",
+        "z": "aff1255ea0c494f0",
+        "name": "TAK",
+        "x": 1050,
+        "y": 80,
+        "wires": [
+            [
+                "70ad07ecc1c3fd69"
+            ],
+            [],
+            []
+        ]
+    }
+]
