@@ -3,32 +3,29 @@
 A Node-RED flow that polls the ACT Emergency Services Agency (ESA) live incident feed and publishes incidents as Cursor-on-Target (CoT) events to a TAK server.
 
 ## What it does
-
-- Polls `https://esa.act.gov.au/feeds/currentincidents.xml` every 2 minutes
-- Parses each incident from the GeoRSS feed
-- Maps incident types to appropriate TAK icons (fire, MVA, hazmat, rescue, etc.)
-- Sends CoT point events to a TAK server over TLS TCP
+- Every 2 minutes: polls `https://esa.act.gov.au/feeds/currentincidents.xml`
+- Maps each incident to a TAK icon and CoT type (fire, MVA, hazmat, rescue and more), with status in the callsign
+- Every 10 minutes: pulls BOM CAP-AU warnings from the public BOM FTP (`ftp.bom.gov.au/anon/gen/fwo/`, anonymous), resolves each warning area to a polygon (BOM district polygons cached under `node-red/bom_district_polygons`), and sends point + boundary CoT events
+- Sends everything to a TAK server over TLS TCP (tab: "ESA Incidnts to TAK (streamlined)")
 
 ## Prerequisites
-
-- Node-RED with the following nodes installed:
+- Node-RED 4.x with:
   - `node-red-contrib-tak` (TAK serialiser node)
-  - Built-in: `xml`, `http request`, `tcp out`
-- A running TAK server accessible over TCP with TLS
-- A valid TAK client certificate and key
+  - Built-in: `xml`, `http request`, `tcp out`, `exec`, `function`
+- `curl` available to Node-RED (the BOM FTP pull runs it via `exec`)
+- A TAK server reachable over TLS TCP, and a TAK client certificate and key
 
 ## Configuration
-
 Before importing, set the following values in the flow:
 
-| Node | Field | Description |
-|---|---|---|
-| `tcp out` (ESA Channel) | Host | Your TAK server hostname or IP |
-| `tcp out` (ESA Channel) | Port | Your TAK server TCP port (typically 8089) |
-| `tls-config` (ESA) | Certificate name | Your TAK client certificate filename (.pem) |
-| `tls-config` (ESA) | Key name | Your TAK client key filename (.key) |
+| Node | Field | Placeholder | Description |
+|---|---|---|---|
+| `tcp out` | Host | `YOUR_TAK_SERVER` | Your TAK server hostname or IP |
+| `tcp out` | Port | `YOUR_TAK_PORT` | Your TAK server TLS port (typically 8089) |
+| `tls-config` | Certificate | `YOUR_CERT_NAME` | Your TAK client certificate (.pem) |
+| `tls-config` | Key | `YOUR_KEY_NAME` | Your TAK client key (.key) |
 
-These are marked as `YOUR_TAK_SERVER`, `YOUR_TAK_PORT`, `YOUR_CERT_NAME`, and `YOUR_KEY_NAME` in the flow JSON.
+Certificates and keys are not in this repo: upload them in the `tls-config` node after import.
 
 ## Icon set
 

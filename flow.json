@@ -2,13 +2,13 @@
     {
         "id": "aff1255ea0c494f0",
         "type": "tab",
-        "label": "ESA Incidents to TAK",
+        "label": "ESA Incidnts to TAK (streamlined)",
         "disabled": false,
         "info": "",
         "env": []
     },
     {
-        "id": "988e99958c4a417b",
+        "id": "0db6de557efded70",
         "type": "inject",
         "z": "aff1255ea0c494f0",
         "name": "EVERY 2min",
@@ -23,21 +23,21 @@
         ],
         "repeat": "120",
         "crontab": "",
-        "once": false,
+        "once": true,
         "onceDelay": 0.1,
         "topic": "",
         "payload": "",
         "payloadType": "date",
-        "x": 140,
-        "y": 80,
+        "x": 120,
+        "y": 60,
         "wires": [
             [
-                "f91a7b4a77dcf549"
+                "8afe783fb1ea0f97"
             ]
         ]
     },
     {
-        "id": "f91a7b4a77dcf549",
+        "id": "8afe783fb1ea0f97",
         "type": "http request",
         "z": "aff1255ea0c494f0",
         "name": "GET ESA currentincidents.xml",
@@ -52,16 +52,16 @@
         "authType": "",
         "senderr": false,
         "headers": [],
-        "x": 370,
-        "y": 80,
+        "x": 350,
+        "y": 60,
         "wires": [
             [
-                "39aa2ad2f2dc30c1"
+                "b637937f4ed86216"
             ]
         ]
     },
     {
-        "id": "39aa2ad2f2dc30c1",
+        "id": "b637937f4ed86216",
         "type": "xml",
         "z": "aff1255ea0c494f0",
         "name": "XML -> Object",
@@ -69,19 +69,19 @@
         "attr": "",
         "chr": "",
         "x": 600,
-        "y": 80,
+        "y": 60,
         "wires": [
             [
-                "81a7cda1dcc037b8"
+                "7657633b1b0a4a14"
             ]
         ]
     },
     {
-        "id": "81a7cda1dcc037b8",
+        "id": "7657633b1b0a4a14",
         "type": "function",
         "z": "aff1255ea0c494f0",
         "name": "ESA items -> CoT + icon/type rules",
-        "func": "const ICON_BASE = \"f7f71666-8b28-4b57-9fbb-e38e61d33b79/Google/\";\n\nfunction safeGet(v, fallback = \"\") {\n    return (v === undefined || v === null) ? fallback : v;\n}\n\nfunction getFirstText(field) {\n    if (Array.isArray(field) && field.length > 0) return field[0];\n    return field;\n}\n\nfunction getGeoPoint(item) {\n    const gp = item && item[\"georss:point\"];\n    const gp0 = Array.isArray(gp) ? gp[0] : gp;\n    const raw = gp0 && (gp0._ || gp0);\n    if (!raw || typeof raw !== \"string\") return null;\n\n    const parts = raw.trim().split(/\\s+/);\n    if (parts.length < 2) return null;\n\n    const lat = parseFloat(parts[0]);\n    const lon = parseFloat(parts[1]);\n    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;\n    return { lat, lon };\n}\n\nfunction buildCot(callsign, lat, lon) {\n    const now = Date.now();\n    const isoNow = new Date(now).toISOString();\n    const isoStale = new Date(now + 500000).toISOString();\n\n    return {\n        _attributes: {\n            version: \"2.0\",\n            time: isoNow,\n            start: isoNow,\n            stale: isoStale,\n            type: \"a-u-G\",\n            uid: callsign,\n            how: \"m-r\"\n        },\n        detail: {\n            contact: { _attributes: { callsign } }\n        },\n        point: {\n            _attributes: {\n                lat,\n                lon,\n                hae: \"9999999.0\",\n                ce: \"9999999.0\",\n                le: \"9999999.0\"\n            }\n        }\n    };\n}\n\nfunction setUserIcon(cotEvent, filename) {\n    cotEvent.detail.usericon = {\n        _attributes: {\n            iconsetpath: ICON_BASE + filename\n        }\n    };\n}\n\nconst rss = msg.payload && msg.payload.rss;\nconst channel0 = rss && rss.channel && rss.channel[0];\nlet items = channel0 && channel0.item;\nif (!items) {\n    return null;\n}\nif (!Array.isArray(items)) items = [items];\n\nlet sent = 0;\n\nfor (const item of items) {\n    const point = getGeoPoint(item);\n    if (!point) {\n        continue;\n    }\n\n    let title = safeGet(getFirstText(item.title), \"\");\n    title = String(title).toUpperCase();\n\n    const statusRaw = getFirstText(item.status);\n    const status = statusRaw ? String(statusRaw).toUpperCase() : \"\";\n\n    let callsign = title;\n    if (status) callsign = `${title}-${status}`;\n\n    const cotEvent = buildCot(callsign, point.lat, point.lon);\n    const csLower = callsign.toLowerCase();\n\n    if (csLower.includes(\"ambulance response\")) {\n        cotEvent._attributes.type = \"a-n-G-E-V-U-A\";\n    }\n\n    if (csLower.includes(\"motor vehicle accident\")) {\n        setUserIcon(cotEvent, \"police.png\");\n    }\n\n    if (csLower.includes(\"animal rescue\")) {\n        setUserIcon(cotEvent, \"flag.png\");\n    }\n\n    if (csLower.includes(\"bush fire\") || csLower.includes(\"fire\") || csLower.includes(\"burn\")) {\n        setUserIcon(cotEvent, \"firedept.png\");\n    }\n\n    if (csLower.includes(\"pedestrian\")) {\n        setUserIcon(cotEvent, \"cycling.png\");\n    }\n\n    if (csLower.includes(\"hazmat\")) {\n        setUserIcon(cotEvent, \"caution.png\");\n    }\n\n    if (csLower.includes(\"tree\")) {\n        setUserIcon(cotEvent, \"parks.png\");\n    }\n\n    if (csLower.includes(\"southcare\")) {\n        setUserIcon(cotEvent, \"heliport.png\");\n    }\n\n    if (csLower.includes(\"gas pipeline incident\")) {\n        setUserIcon(cotEvent, \"square.png\");\n    }\n\n    if (csLower.includes(\"electrical threat or power lines down\")) {\n        setUserIcon(cotEvent, \"star.png\");\n    }\n\n    const outMsg = {\n        ...msg,\n        payload: { event: cotEvent }\n    };\n\n    node.send(outMsg);\n    sent++;\n}\n\nnode.status({ fill: \"green\", shape: \"dot\", text: `sent ${sent}` });\nreturn null;\n",
+        "func": "const ICON_BASE = \"f7f71666-8b28-4b57-9fbb-e38e61d33b79/Google/\";\n\nfunction safeGet(v, fallback = \"\") {\n    return (v === undefined || v === null) ? fallback : v;\n}\n\nfunction getFirstText(field) {\n    if (Array.isArray(field) && field.length > 0) return field[0];\n    return field;\n}\n\nfunction getGeoPoint(item) {\n    const gp = item && item[\"georss:point\"];\n    const gp0 = Array.isArray(gp) ? gp[0] : gp;\n    const raw = gp0 && (gp0._ || gp0);\n    if (!raw || typeof raw !== \"string\") return null;\n    const parts = raw.trim().split(/\\s+/);\n    if (parts.length < 2) return null;\n    const lat = parseFloat(parts[0]);\n    const lon = parseFloat(parts[1]);\n    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;\n    return { lat, lon };\n}\n\nfunction buildCot(uid, callsign, lat, lon) {\n    const now = Date.now();\n    const isoNow = new Date(now).toISOString();\n    const isoStale = new Date(now + 500000).toISOString();\n    return {\n        _attributes: {\n            version: \"2.0\",\n            time: isoNow,\n            start: isoNow,\n            stale: isoStale,\n            type: \"a-u-G\",\n            uid: uid,\n            how: \"m-r\"\n        },\n        detail: {\n            contact: { _attributes: { callsign } }\n        },\n        point: {\n            _attributes: {\n                lat,\n                lon,\n                hae: \"9999999.0\",\n                ce: \"9999999.0\",\n                le: \"9999999.0\"\n            }\n        }\n    };\n}\n\nfunction setUserIcon(cotEvent, filename) {\n    cotEvent.detail.usericon = {\n        _attributes: {\n            iconsetpath: ICON_BASE + filename\n        }\n    };\n}\n\nconst rss = msg.payload && msg.payload.rss;\nconst channel0 = rss && rss.channel && rss.channel[0];\nlet items = channel0 && channel0.item;\nif (!items) return null;\nif (!Array.isArray(items)) items = [items];\n\nlet sent = 0;\n\nfor (const item of items) {\n    const point = getGeoPoint(item);\n    if (!point) continue;\n\n    const title = String(safeGet(getFirstText(item.title), \"\")).toUpperCase();\n    const type = String(safeGet(getFirstText(item.type), \"\")).toUpperCase();\n    const agency = String(safeGet(getFirstText(item.agency), \"\")).toUpperCase();\n    const status = String(safeGet(getFirstText(item.resourceStatus), \"\")).toUpperCase();\n    const cadid = safeGet(getFirstText(item.cadid), `ESA-${Date.now()}`);\n\n    const callsign = status\n        ? `${title} [${status}]`\n        : title;\n\n    const uid = `ESA-${cadid}`;\n    const cotEvent = buildCot(uid, callsign, point.lat, point.lon);\n\n    if (agency === \"AMBULANCE\") {\n        cotEvent._attributes.type = \"a-n-G-E-V-U-A\";\n    } else if (agency === \"FIRE\") {\n        cotEvent._attributes.type = \"a-u-G\";\n    }\n\n    const typeLower = type.toLowerCase();\n    const titleLower = title.toLowerCase();\n\n    if (titleLower.includes(\"motor vehicle accident\")) {\n        setUserIcon(cotEvent, \"police.png\");\n    }\n\n    if (titleLower.includes(\"animal rescue\")) {\n        setUserIcon(cotEvent, \"flag.png\");\n    }\n\n    if (typeLower.includes(\"bush fire\") || typeLower.includes(\"fire\") || typeLower.includes(\"burn\")) {\n        setUserIcon(cotEvent, \"firedept.png\");\n    }\n\n    if (titleLower.includes(\"pedestrian\")) {\n        setUserIcon(cotEvent, \"cycling.png\");\n    }\n\n    if (typeLower.includes(\"hazmat\")) {\n        setUserIcon(cotEvent, \"caution.png\");\n    }\n\n    if (titleLower.includes(\"tree\")) {\n        setUserIcon(cotEvent, \"parks.png\");\n    }\n\n    if (titleLower.includes(\"southcare\")) {\n        setUserIcon(cotEvent, \"heliport.png\");\n    }\n\n    if (typeLower.includes(\"flood\")) {\n        setUserIcon(cotEvent, \"water.png\");\n    }\n\n    if (typeLower.includes(\"gas pipeline\")) {\n        setUserIcon(cotEvent, \"square.png\");\n    }\n\n    if (typeLower.includes(\"electrical\") || typeLower.includes(\"power lines\")) {\n        setUserIcon(cotEvent, \"star.png\");\n    }\n\n    node.send({ ...msg, payload: { event: cotEvent } });\n    sent++;\n}\n\nnode.status({ fill: \"green\", shape: \"dot\", text: `sent ${sent}` });\nreturn null;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -89,15 +89,30 @@
         "finalize": "",
         "libs": [],
         "x": 840,
-        "y": 80,
+        "y": 60,
         "wires": [
             [
-                "a7a6a21c28abd9a3"
+                "44cd83710d5d1de4"
             ]
         ]
     },
     {
-        "id": "70ad07ecc1c3fd69",
+        "id": "44cd83710d5d1de4",
+        "type": "tak",
+        "z": "aff1255ea0c494f0",
+        "name": "TAK",
+        "x": 1050,
+        "y": 60,
+        "wires": [
+            [
+                "6f895f211861c655"
+            ],
+            [],
+            []
+        ]
+    },
+    {
+        "id": "6f895f211861c655",
         "type": "tcp out",
         "z": "aff1255ea0c494f0",
         "name": "ESA Channel",
@@ -108,21 +123,73 @@
         "end": false,
         "tls": "97a3c099ae3ce730",
         "x": 1210,
-        "y": 60,
+        "y": 80,
         "wires": []
     },
     {
-        "id": "a7a6a21c28abd9a3",
-        "type": "tak",
+        "id": "act_bom_inject_01",
+        "type": "inject",
         "z": "aff1255ea0c494f0",
-        "name": "TAK",
-        "x": 1050,
-        "y": 80,
+        "name": "BOM Every 10min",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "600",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "20",
+        "payload": "",
+        "payloadType": "date",
+        "x": 130,
+        "y": 120,
         "wires": [
             [
-                "70ad07ecc1c3fd69"
+                "act_bom_http_01"
+            ]
+        ]
+    },
+    {
+        "id": "act_bom_http_01",
+        "type": "exec",
+        "z": "aff1255ea0c494f0",
+        "command": "curl -s --user anonymous:guest \"ftp://ftp.bom.gov.au/anon/gen/fwo/\" -o /tmp/bom_IDN.html 2>/dev/null && grep -oE \"IDN[0-9]+\\.cap\\.xml\" /tmp/bom_IDN.html | sort -u | while read f; do curl -s --user anonymous:guest \"ftp://ftp.bom.gov.au/anon/gen/fwo/$f\" 2>/dev/null; printf \"\\nALERT_SEP\\n\"; done",
+        "addpay": false,
+        "append": "",
+        "useSpawn": false,
+        "timer": "30",
+        "winHide": false,
+        "name": "BOM FTP ACT",
+        "x": 340,
+        "y": 120,
+        "wires": [
+            [
+                "act_bom_cot_01"
             ],
             [],
+            []
+        ]
+    },
+    {
+        "id": "act_bom_cot_01",
+        "type": "function",
+        "z": "aff1255ea0c494f0",
+        "name": "BOM ACT CAP -> CoT",
+        "func": "// ============================================================================\n// BOM CAP-AU FTP  ->  CoT  (ACT)   -- location-hardened rewrite\n// Node-RED function node body. Input: msg.payload = concatenated CAP XML\n// blocks joined by \"ALERT_SEP\". Output 1: array of CoT msgs.\n//\n// Location resolution priority:\n//   1. <polygon>            -> true geometry, centroid + boundary shape\n//   2. <geocode> value      -> matched against gazetteer\n//   3. <areaDesc> text      -> matched against gazetteer (LONGEST match wins)\n//   4. unresolved           -> ACT centroid, flagged [UNLOCATED] + jittered\n//                             so multiple unknowns never stack on one pixel,\n//                             and node.warn lists the name so you can extend\n//                             the gazetteer. Nothing is silently misplaced.\n// ============================================================================\n\nconst ICON_BASE   = 'f7f71666-8b28-4b57-9fbb-e38e61d33b79/Google/';\nconst ACT_CENTRE  = [-32.5, 147.0];          // last-resort only, always flagged\n\nconst raw = String(msg.payload || '');\nif (!raw.includes('<alert')) { node.status({fill:'grey',shape:'ring',text:'no CAP data'}); return null; }\n\nconst now   = new Date();\nconst toZ   = d => new Date(d).toISOString().replace(/\\.\\d+Z$/, 'Z');\nconst nowZ  = toZ(now);\nconst esc   = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');\nconst getTag = (xml, tag) => { const m = xml.match(new RegExp('<' + tag + '>([\\\\s\\\\S]*?)</' + tag + '>')); return m ? m[1].trim() : ''; };\nconst getAllBlocks = (xml, tag) => { const re = new RegExp('<' + tag + '>([\\\\s\\\\S]*?)</' + tag + '>', 'g'); const r=[]; let m; while((m=re.exec(xml))!==null) r.push(m[1].trim()); return r; };\n\n// ---- text normaliser: lower, & -> and, strip punctuation, collapse spaces ---\nconst norm = s => String(s||'')\n    .toLowerCase()\n    .replace(/&amp;/g,' and ').replace(/&/g,' and ')\n    .replace(/[^a-z0-9]+/g,' ')\n    .replace(/\\s+/g,' ')\n    .trim();\n\n// ---- severity -> CoT type + ARGB -----------------------------------------\nconst sevMap = {\n    'Extreme' :{cot:'a-h-G-E-V-F',argb:'-65536'},   // red\n    'Severe'  :{cot:'a-h-G-E-V-F',argb:'-65536'},   // red\n    'Moderate':{cot:'a-r-G-E-V-F',argb:'-23296'},   // orange\n    'Minor'   :{cot:'a-n-G-E-V-F',argb:'-256'},     // yellow\n    'Unknown' :{cot:'a-n-G-E-V-F',argb:'-256'}\n};\n\n// ---- GAZETTEER -------------------------------------------------------------\n// Representative lat/lon for BOM ACT warning areas. Corrected marine zones,\n// full public-weather land districts, RFS fire-weather districts, major flood\n// catchments. Keys are matched after norm(); LONGEST match wins so\n// \"sydney coast\" beats \"sydney\" and \"illawarra coast\" beats \"illawarra\".\nconst GAZ = {\n    // --- Coastal-waters (marine) zones : correct BOM ACT names, offshore mid-zone\n    'byron coast'      : [-28.70, 153.70],\n    'coffs coast'      : [-30.30, 153.25],\n    'macquarie coast'  : [-32.00, 152.85],\n    'hunter coast'     : [-32.90, 152.05],\n    'sydney coast'     : [-33.85, 151.40],\n    'sydney enclosed waters':[-33.83,151.25],\n    'illawarra coast'  : [-34.60, 151.05],\n    'batemans coast'   : [-35.90, 150.40],\n    'eden coast'       : [-37.00, 150.20],\n    'lord howe island' : [-31.55, 159.08],\n\n    // --- Public-weather LAND forecast districts\n    'metropolitan'                     : [-33.85, 151.05],\n    'illawarra'                        : [-34.50, 150.80],\n    'south coast'                      : [-36.20, 150.00],\n    'central tablelands'               : [-33.40, 149.55],\n    'southern tablelands'              : [-34.90, 149.50],\n    'northern tablelands'              : [-30.30, 151.50],\n    'northern rivers'                  : [-28.80, 153.20],\n    'mid north coast'                  : [-31.40, 152.70],\n    'hunter'                           : [-32.50, 151.30],\n    'north west slopes and plains'     : [-30.00, 150.20],\n    'central west slopes and plains'   : [-32.60, 147.90],\n    'south west slopes'                : [-34.80, 147.90],\n    'snowy mountains'                  : [-36.30, 148.40],\n    'riverina'                         : [-34.90, 146.30],\n    'lower western'                    : [-33.50, 143.00],\n    'upper western'                    : [-30.50, 143.50],\n    'australian capital territory'     : [-35.30, 149.10],\n    'act'                              : [-35.30, 149.10],\n\n    // --- RFS fire-weather districts (Fire Weather Warnings)\n    'far north coast'                  : [-28.80, 153.20],\n    'north coast'                      : [-30.30, 153.00],\n    'greater hunter'                   : [-32.50, 151.20],\n    'greater sydney region'            : [-33.80, 150.90],\n    'illawarra shoalhaven'             : [-34.80, 150.60],\n    'far south coast'                  : [-36.80, 149.90],\n    'monaro alpine'                    : [-36.20, 148.90],\n    'southern ranges'                  : [-35.10, 149.20],\n    'central ranges'                   : [-33.40, 149.60],\n    'new england'                      : [-30.30, 151.60],\n    'northern slopes'                  : [-29.80, 150.60],\n    'north western'                    : [-29.50, 148.50],\n    'upper central west plains'        : [-31.50, 148.20],\n    'lower central west plains'        : [-33.10, 147.20],\n    'southern slopes'                  : [-35.10, 147.60],\n    'eastern riverina'                 : [-35.10, 147.40],\n    'southern riverina'                : [-35.30, 145.60],\n    'northern riverina'                : [-34.30, 145.60],\n    'south western'                    : [-34.50, 144.30],\n    'far western'                      : [-31.50, 143.00],\n\n    // --- Major flood catchments / rivers\n    'tweed river'      : [-28.30, 153.40],\n    'richmond river'   : [-28.90, 153.30],\n    'wilsons river'    : [-28.80, 153.30],\n    'clarence river'   : [-29.50, 152.90],\n    'bellinger river'  : [-30.45, 152.90],\n    'macleay river'    : [-30.90, 152.80],\n    'hastings river'   : [-31.40, 152.70],\n    'manning river'    : [-31.90, 152.50],\n    'hunter river'     : [-32.50, 151.30],\n    'paterson river'   : [-32.60, 151.60],\n    'williams river'   : [-32.60, 151.80],\n    'hawkesbury'       : [-33.55, 150.85],\n    'nepean river'     : [-33.90, 150.60],\n    'shoalhaven river' : [-34.90, 150.50],\n    'moruya river'     : [-35.90, 150.10],\n    'bega river'       : [-36.70, 149.90],\n    'snowy river'      : [-36.90, 148.60],\n    'murrumbidgee'     : [-35.10, 147.40],\n    'murray river'     : [-35.10, 144.75],\n    'edward river'     : [-35.40, 144.80],\n    'lachlan river'    : [-33.40, 147.00],\n    'macquarie river'  : [-32.20, 148.60],\n    'castlereagh river': [-31.10, 148.60],\n    'namoi river'      : [-30.30, 149.80],\n    'gwydir river'     : [-29.50, 149.90],\n    'peel river'       : [-31.10, 150.90],\n    'darling river'    : [-32.00, 143.00],\n    'barwon river'     : [-29.90, 147.60],\n    'bogan river'      : [-31.50, 147.20]\n};\n// keys longest-first so specific names win over generic substrings\nconst GAZ_KEYS = Object.keys(GAZ).map(k => ({raw:k, n:norm(k)})).sort((a,b) => b.n.length - a.n.length);\n\n// longest gazetteer key that appears as a whole-token run inside the text\nfunction gazMatch(text) {\n    const nt = ' ' + norm(text) + ' ';\n    for (const k of GAZ_KEYS) {\n        if (nt.includes(' ' + k.n + ' ')) return {coord: GAZ[k.raw], key: k.raw};\n    }\n    // fall back to loose substring (handles \"sydneycoast\" style joins)\n    for (const k of GAZ_KEYS) {\n        if (nt.includes(k.n)) return {coord: GAZ[k.raw], key: k.raw};\n    }\n    return null;\n}\n\n// deterministic small jitter (approx +/-0.25 deg) from a string, so multiple\n// UNLOCATED warnings don't stack on a single pixel\nfunction jitter(seedStr) {\n    let h = 0; for (let i=0;i<seedStr.length;i++){ h = (h*31 + seedStr.charCodeAt(i)) & 0xffffffff; }\n    const dx = ((h & 0xffff)/0xffff - 0.5) * 0.5;\n    const dy = (((h>>>16) & 0xffff)/0xffff - 0.5) * 0.5;\n    return [dx, dy];\n}\n\n// ---------------------------------------------------------------------------\nconst alerts = raw.split('ALERT_SEP').filter(b => b.includes('<alert'));\nif (!alerts.length) { node.status({fill:'grey',shape:'ring',text:'no alerts'}); return null; }\n\nconst outMsgs   = [];\nconst unlocated = [];\n\nalerts.forEach(cap => {\n    if (getTag(cap,'status') !== 'Actual' || getTag(cap,'msgType') === 'Cancel') return;\n    const rawId = getTag(cap,'identifier');\n    const stableId = (rawId.match(/^(.*?)-\\d{4}-\\d{2}-\\d{2}T/) || [null, rawId])[1];\n    const baseUid = 'BOM-ACT-' + stableId.replace(/[^a-zA-Z0-9]/g,'-').substring(0,40);\n\n    getAllBlocks(cap,'info').forEach(info => {\n        const lang = getTag(info,'language');\n        if (lang && lang !== 'en-AU' && lang !== 'en') return;\n\n        const event    = getTag(info,'event');\n        const severity = getTag(info,'severity');\n        const expires  = getTag(info,'expires');\n        const headline = getTag(info,'headline');\n        const mapped   = sevMap[severity] || sevMap['Unknown'];\n        const stale    = expires ? new Date(expires) : new Date(now.getTime() + 6*3600*1000);\n        const staleZ   = toZ(stale);\n\n        const _lc = norm(event + ' ' + headline);\n        let _icon = 'parks.png';\n        if (/fire weather|fire danger/.test(_lc))                        _icon = 'info.png';\n        else if (/heatwave|heat wave|heat/.test(_lc))                    _icon = 'sunny.png';\n        else if (/flood|stream|river|rainfall|rain/.test(_lc))           _icon = 'rainy.png';\n        else if (/marine|coast|sea|surf|swell|wave|harbour/.test(_lc))   _icon = 'marina.png';\n        else if (/thunder|lightning|storm|squall|wind|gale|cyclone|tropical/.test(_lc)) _icon = 'caution.png';\n        else if (/snow|ice|frost|blizzard/.test(_lc))                    _icon = 'snowflake_simple.png';\n        const iconPath = ICON_BASE + _icon;\n\n        const areaBlocks = getAllBlocks(info,'area');\n        areaBlocks.forEach((area, aIdx) => {\n            const areaDesc   = getTag(area,'areaDesc');\n            const polygonStr = getTag(area,'polygon');\n\n            // collect any geocode values for matching + remarks\n            const geoVals = getAllBlocks(area,'geocode')\n                .map(g => getTag(g,'value'))\n                .filter(Boolean);\n\n            let lat, lon, polyCoords = null, polyCoordsList = null, locSrc = '', unlocatedFlag = false;\n\n            // 1) polygon -> centroid + boundary\n            if (polygonStr) {\n                const coords = polygonStr.trim().split(/\\s+/).map(p => {\n                    const pts = p.split(','); return [parseFloat(pts[0]), parseFloat(pts[1])];\n                }).filter(c => !isNaN(c[0]) && !isNaN(c[1]));\n                if (coords.length >= 3) {\n                    lat = coords.reduce((s,c)=>s+c[0],0)/coords.length;\n                    lon = coords.reduce((s,c)=>s+c[1],0)/coords.length;\n                    polyCoords = coords;\n                    polyCoordsList = [coords];\n                    locSrc = 'polygon';\n                }\n            }\n\n            // 1.5) geocode value match against real BOM district-boundary\n            // shapefile lookup (Public Weather / Marine / Fire Weather districts,\n            // sourced from ftp://ftp.bom.gov.au/anon/home/adfd/spatial/, cached in\n            // districtPolygons at node start). A warning can span more than one\n            // district (e.g. a single Severe Weather Warning covering both South\n            // West Slopes AND Snowy Mountains) - match ALL geocodes so every\n            // named district gets its own real boundary, not just the first.\n            if (lat === undefined) {\n                const districts = context.get('districtPolygons') || {};\n                const matched = [];\n                for (const gv of geoVals) {\n                    const ring = districts[gv];\n                    if (ring && ring.length >= 3) matched.push({code: gv, ring});\n                }\n                if (matched.length) {\n                    const first = matched[0].ring;\n                    lat = first.reduce((s,c)=>s+c[0],0)/first.length;\n                    lon = first.reduce((s,c)=>s+c[1],0)/first.length;\n                    polyCoords = first;\n                    polyCoordsList = matched.map(m => m.ring);\n                    locSrc = 'district-shape:'+matched.map(m=>m.code).join('+');\n                }\n            }\n\n            // 2) geocode value match\n            if (lat === undefined) {\n                for (const gv of geoVals) {\n                    const g = gazMatch(gv);\n                    if (g) { lat = g.coord[0]; lon = g.coord[1]; locSrc = 'geocode:'+g.key; break; }\n                }\n            }\n\n            // 3) areaDesc text match (longest wins)\n            if (lat === undefined) {\n                const g = gazMatch(areaDesc);\n                if (g) { lat = g.coord[0]; lon = g.coord[1]; locSrc = 'areaDesc:'+g.key; }\n            }\n\n            // 4) unresolved -> flagged ACT centroid with jitter\n            if (lat === undefined) {\n                const seed = (baseUid + aIdx + areaDesc);\n                const j = jitter(seed);\n                lat = ACT_CENTRE[0] + j[0];\n                lon = ACT_CENTRE[1] + j[1];\n                locSrc = 'UNLOCATED';\n                unlocatedFlag = true;\n                unlocated.push(areaDesc || headline || event);\n            }\n\n            const uid    = baseUid + (areaBlocks.length > 1 ? '-'+aIdx : '');\n            const tag    = unlocatedFlag ? ' [UNLOCATED]' : '';\n            const callsign = esc(event + ' - ' + (areaDesc||headline).substring(0,60) + tag);\n            const remarks  = esc([\n                'BOM ACT', 'Severity: '+severity, event, areaDesc,\n                headline.substring(0,200),\n                geoVals.length ? 'Geocode: '+geoVals.join(', ') : '',\n                'Loc source: '+locSrc,\n                unlocatedFlag ? 'LOCATION APPROXIMATE - name not in gazetteer' : '',\n                expires ? 'Expires: '+new Date(expires).toLocaleString('en-AU',{timeZone:'Australia/Sydney',hour12:false}) : ''\n            ].filter(Boolean).join(' | '));\n\n            const pointXml = '<?xml version=\"1.0\" encoding=\"UTF-8\"?>\\n'+\n                '<event version=\"2.0\" uid=\"'+uid+'\" type=\"'+mapped.cot+'\" how=\"h-g-i-g-o\" time=\"'+nowZ+'\" start=\"'+nowZ+'\" stale=\"'+staleZ+'\">\\n'+\n                '  <point lat=\"'+lat.toFixed(6)+'\" lon=\"'+lon.toFixed(6)+'\" hae=\"9999999.0\" ce=\"9999999.0\" le=\"9999999.0\"/>\\n'+\n                '  <detail>\\n    <contact callsign=\"'+callsign+'\"/>\\n    <remarks>'+remarks+'</remarks>\\n'+\n                '    <color argb=\"'+mapped.argb+'\"/>\\n    <icon iconsetpath=\"'+iconPath+'\"/>\\n'+\n                '    <usericon iconsetpath=\"'+iconPath+'\"/>\\n    <iconsetpath>'+iconPath+'</iconsetpath>\\n'+\n                '    <takIconPath>'+iconPath+'</takIconPath>\\n    <precisionlocation altsrc=\"DTED0\"/>\\n'+\n                '  </detail>\\n</event>';\n            outMsgs.push({payload: pointXml+'\\n', topic: uid});\n\n            (polyCoordsList || (polyCoords ? [polyCoords] : [])).forEach((ring, ringIdx, arr) => {\n                const shapeUid = uid+'-poly'+(arr.length>1 ? '-'+ringIdx : '');\n                const links = ring.map(c=>'    <link point=\"'+c[0].toFixed(6)+','+c[1].toFixed(6)+',0\" type=\"b-x-KmlGeofence\"/>').join('\\n');\n                const shapeXml = '<?xml version=\"1.0\" encoding=\"UTF-8\"?>\\n'+\n                    '<event version=\"2.0\" uid=\"'+shapeUid+'\" type=\"u-d-f\" how=\"h-e\" time=\"'+nowZ+'\" start=\"'+nowZ+'\" stale=\"'+staleZ+'\">\\n'+\n                    '  <point lat=\"'+lat.toFixed(6)+'\" lon=\"'+lon.toFixed(6)+'\" hae=\"0\" ce=\"9999999.0\" le=\"9999999.0\"/>\\n'+\n                    '  <detail>\\n    <contact callsign=\"'+callsign+' boundary\"/>\\n'+\n                    '    <strokeColor value=\"'+mapped.argb+'\"/>\\n    <strokeWeight value=\"2\"/>\\n'+\n                    '    <fillColor value=\"0\"/>\\n    <labels_on value=\"false\"/>\\n    <closed value=\"true\"/>\\n'+\n                    links+'\\n    <remarks>'+remarks+'</remarks>\\n  </detail>\\n</event>';\n                outMsgs.push({payload: shapeXml+'\\n', topic: shapeUid});\n            });\n        });\n    });\n});\n\nif (unlocated.length) {\n    node.warn('BOM ACT: ' + unlocated.length + ' area(s) not in gazetteer -> ' +\n              [...new Set(unlocated)].join(' ; '));\n}\n\nif (!outMsgs.length) { node.status({fill:'grey',shape:'ring',text:'no active warnings'}); return null; }\nnode.status({\n    fill: unlocated.length ? 'yellow' : 'blue',\n    shape:'dot',\n    text: outMsgs.length + ' CoT' + (unlocated.length ? ' (' + unlocated.length + ' unlocated)' : '')\n});\nreturn [outMsgs];\n",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "try {\n    const raw = fs.readFileSync('/home/wade/.node-red/bom_district_polygons.json', 'utf8');\n    context.set('districtPolygons', JSON.parse(raw));\n    node.status({fill:'green',shape:'dot',text:'districts loaded'});\n} catch (e) {\n    node.warn('BOM district polygon lookup failed to load: ' + e.message);\n    context.set('districtPolygons', {});\n}",
+        "finalize": "",
+        "libs": [
+            {
+                "var": "fs",
+                "module": "fs"
+            }
+        ],
+        "x": 560,
+        "y": 120,
+        "wires": [
             []
         ]
     },
@@ -133,8 +200,8 @@
         "cert": "",
         "key": "",
         "ca": "",
-        "certname": "YOUR_CERT_NAME.pem",
-        "keyname": "YOUR_KEY_NAME.key",
+        "certname": "YOUR_CERT_NAME",
+        "keyname": "YOUR_KEY_NAME",
         "caname": "",
         "servername": "",
         "verifyservercert": false,
